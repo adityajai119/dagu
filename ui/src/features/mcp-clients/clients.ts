@@ -83,12 +83,12 @@ function headerOption(
  * The URL as one single-quoted shell argument, so the shell keeps a `$` in
  * it literal, as in a reverse-proxy path like /team$reports. Bash ends the
  * string at an inner single quote and opens it again as `'\''`; PowerShell
- * writes an inner quote as two, including the typographic apostrophes
- * U+2018 and U+2019 that it also reads as quotes.
+ * writes an inner quote as two, including the typographic single quotes
+ * U+2018 to U+201B that it also reads as quotes.
  */
 function shellLiteral(value: string, os: OS): string {
   return os === 'windows'
-    ? `'${value.replace(/['\u2018\u2019]/g, (quote) => quote + quote)}'`
+    ? `'${value.replace(/['\u2018-\u201b]/g, (quote) => quote + quote)}'`
     : `'${value.replace(/'/g, "'\\''")}'`;
 }
 
