@@ -139,7 +139,7 @@ The block does not change a step that has another action.
 `provider` names one of these agents:
 
 - a built-in CLI: `aider`, `amp`, `antigravity`, `claude`, `cline`, `codex`, `copilot`, `cursor`, `deepseek`,
-  `droid`, `gemini`, `goose`, `grok`, `kilo`, `kiro`, `omp`, `opencode`, `pi` or `qwen`
+  `droid`, `gemini`, `goose`, `grok`, `kilo`, `kimi`, `kiro`, `omp`, `opencode`, `pi` or `qwen`
 - an entry of `harnesses`, the block of a DAG that adds [other CLIs](#adding-a-cli) and
   [ACP agents](#adding-an-acp-agent)
 
@@ -427,7 +427,8 @@ field 'with.<key>': beside args, pass each option of the CLI in args
 
 The agent runs on the host of the step, with the environment and the resource limits of the step. Set
 `sandbox` on the step or on the DAG to run an agent CLI in an isolated environment on that host
-([Spec 117](117-sandbox.md#agents)).
+([Spec 117](117-sandbox.md#agents)). `kimi` asks for no approval, also on the host: it runs every tool that its
+own configuration does not deny.
 
 ### Working directory
 
@@ -819,7 +820,7 @@ match the schema as it is.
 
 ### Live progress
 
-While `claude` works, the stderr of the step shows what the agent says and does:
+While `claude` or `kimi` works, the stderr of the step shows what the agent says and does:
 
 ```text
 I look at the tests first.
@@ -834,20 +835,25 @@ Model request failed (429 rate_limit): retry 1 of 10 in 2.4s
   since the last message can be the answer.
 - A tool call is one line: the name of the tool, and what the call does. The tool of an MCP server has the
   name `server/tool`. A long line is cut.
-- A failed call has a second line with the reason.
-- The lines of a subagent are indented.
+- With `claude`, a failed call has a second line with the reason, and the lines of a subagent are indented.
+  `kimi` tells neither, and can report several calls together, once the first of them ends.
 - Secrets are masked, as in every log.
 
-The stdout of the step holds only the final answer, and arrives when the agent ends. When the agent ends
-without an answer, for example at its limit of turns, the stdout holds the reason. The web UI shows the
-stderr of a running step while its stdout is empty, so a person sees the progress and then the answer.
+The stdout of the step holds only the final answer, and arrives when the agent ends. When `claude` ends
+without an answer, for example at its limit of turns, the stdout holds the reason. With `kimi`, it is then
+empty. The web UI shows the stderr of a running step while its stdout is empty, so a person sees the progress
+and then the answer.
 
-**Turning it off.** A pattern of `fail_on.output` also matches the progress. To match only the answer, pass
-`args: ["--output-format", "text"]`. Any output format that the step chooses turns the progress off. So does
-a short option in `args`, such as `-c`, since Dagu cannot tell what it means.
+**Turning it off.** A pattern of `fail_on.output` also matches the progress. To match only the answer of
+`claude`, pass `args: ["--output-format", "text"]`. Any output format that the step chooses turns the progress
+off. With `claude`, so does a short option in `args`, such as `-c`, since Dagu cannot tell what it means.
+
+With `text`, `kimi` prints each message of the agent, with a bullet and indented lines, and not only the
+answer. So match its answer in a later step. For the same reason, Dagu takes the answer from the events of
+`kimi` in a container and in `agent.run` too, unless the step chooses an output format.
 
 For another provider, and for an agent in a container, the stderr holds what the CLI writes there. An
-`agent.run` step shows more providers ([Spec 091](091-agent-node.md#live-progress)).
+`agent.run` step has its own rules ([Spec 091](091-agent-node.md#live-progress)).
 
 ### Model output in shell commands
 

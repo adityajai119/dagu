@@ -145,7 +145,7 @@ agents. The name decides how Dagu works with the agent:
 | Name | Kind of agent |
 | --- | --- |
 | `claude`, `cline`, `codex`, `copilot`, `deepseek`, `droid`, `gemini`, `goose`, `kilo`, `opencode`, `pi`, `qwen` | [Driven provider](#driven-providers) |
-| `aider`, `amp`, `antigravity`, `cursor`, `grok`, `kiro`, `omp` | [Text agent](#text-agents-and-acp-agents) |
+| `aider`, `amp`, `antigravity`, `cursor`, `grok`, `kimi`, `kiro`, `omp` | [Text agent](#text-agents-and-acp-agents) |
 | An entry of `harnesses` with no `protocol` | [Text agent](#text-agents-and-acp-agents) |
 | An entry of `harnesses` with `protocol: acp` | [ACP agent](#text-agents-and-acp-agents) |
 
@@ -185,7 +185,8 @@ provider does in its own way.
 Dagu runs these agents without control over their tools. Such an agent uses the tools and the
 permissions of its own setup, and Dagu does not see its tool calls.
 
-A **text agent** is a CLI that prints its answer. Its output is the result:
+A **text agent** is a CLI that prints its answer. Its output is the result. With `kimi`, the result is only
+the last message of the agent, unless `args` choose an output format:
 
 - An exit code other than 0 fails the attempt.
 - An output over 64 MiB fails the attempt.

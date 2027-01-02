@@ -675,7 +675,7 @@ func (a *agentHarness) execute(ctx context.Context, at *agentAttempt) (exitCode 
 // the AgentError of a failure. A failure of an attempt whose agent finished
 // its task is a noFallbackError.
 func (a *agentHarness) outcome(ctx context.Context, at *agentAttempt, exitCode int, waitErr error) (agentcli.Transcript, error) {
-	transcript, err := a.parseStream(at.spool, exitCode)
+	transcript, err := a.parseStream(at, exitCode)
 	if err != nil {
 		failure := a.endAttempt(at.stepLog, executor.NewAgentError(ir.AgentKindError, 1, reasonStdout, err))
 		if exitCode == 0 {
@@ -1270,13 +1270,13 @@ func (at *agentAttempt) cliEnv(env []string) []string {
 	return env
 }
 
-// parseStream reads the stream of the CLI that exited with exitCode from
-// spool.
-func (a *agentHarness) parseStream(spool *os.File, exitCode int) (agentcli.Transcript, error) {
-	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+// parseStream reads the stream of the CLI of at, which exited with exitCode,
+// from its spool.
+func (a *agentHarness) parseStream(at *agentAttempt, exitCode int) (agentcli.Transcript, error) {
+	if _, err := at.spool.Seek(0, io.SeekStart); err != nil {
 		return agentcli.Transcript{}, err
 	}
-	return a.agent.Parse(spool, exitCode)
+	return a.agent.Parse(at.in, at.spool, exitCode)
 }
 
 // fileUsage returns the token usage that the CLI wrote to file, or nil when

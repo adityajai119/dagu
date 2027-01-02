@@ -4,7 +4,6 @@
 package agentcli
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,9 +53,9 @@ func claudeActivities() func(line []byte) []Activity {
 				case block.Type == "text":
 					activities = append(activities, Activity{Kind: ActivityMessage, Text: block.Text, Nested: nested})
 				case block.Type == "tool_use" && block.Name != claudeStructuredOutputTool:
-					name := claudeToolLabel(block.Name)
+					name := toolLabel(block.Name)
 					calls[block.ID] = name
-					activities = append(activities, Activity{Kind: ActivityCall, Tool: name, Text: claudeCallDetail(block, dir), Nested: nested})
+					activities = append(activities, Activity{Kind: ActivityCall, Tool: name, Text: callDetail(block.Name, block.Input, claudeDetailKeys, dir), Nested: nested})
 				}
 			}
 		case "user":
@@ -77,9 +76,9 @@ func claudeActivities() func(line []byte) []Activity {
 	}
 }
 
-// claudeToolLabel returns the name under which a call of the tool name shows:
+// toolLabel returns the name under which a call of the tool name shows:
 // server/tool for a tool of an MCP server.
-func claudeToolLabel(name string) string {
+func toolLabel(name string) string {
 	if tool, ok := claudeLoopbackTool(name); ok {
 		return tool
 	}
@@ -89,15 +88,17 @@ func claudeToolLabel(name string) string {
 	return name
 }
 
-// claudeCallDetail returns what the call of a tool_use block does. It names a
-// file below dir, the working directory, by its path from there.
-func claudeCallDetail(block claudeBlock, dir string) string {
+// callDetail returns what a call of the tool name with arguments does: the
+// first of keys that the arguments of a built-in tool have, or else all of
+// them. It names a file below dir, the working directory, by its path from
+// there.
+func callDetail(name string, arguments json.RawMessage, keys []string, dir string) string {
 	var input map[string]json.RawMessage
-	if json.Unmarshal(block.Input, &input) != nil || len(input) == 0 {
+	if json.Unmarshal(arguments, &input) != nil || len(input) == 0 {
 		return ""
 	}
-	if !strings.HasPrefix(block.Name, "mcp__") {
-		for _, key := range claudeDetailKeys {
+	if !strings.HasPrefix(name, "mcp__") {
+		for _, key := range keys {
 			var detail string
 			if value, ok := input[key]; !ok || json.Unmarshal(value, &detail) != nil {
 				continue
@@ -108,7 +109,7 @@ func claudeCallDetail(block claudeBlock, dir string) string {
 			return detail
 		}
 	}
-	return string(block.Input)
+	return string(arguments)
 }
 
 // pathBelow returns the path of file from dir, or file when it is not below
@@ -136,12 +137,18 @@ func claudeFailure(content json.RawMessage) string {
 
 // retry returns what the event system/api_retry e tells.
 func (e *claudeEvent) retry() string {
-	reason := e.Error
-	if e.ErrorStatus != 0 {
-		reason = strings.TrimSpace(strconv.Itoa(e.ErrorStatus) + " " + reason)
+	return retryNotice(e.ErrorStatus, e.Error, e.Attempt, e.MaxRetries, e.RetryDelayMS)
+}
+
+// retryNotice tells that the CLI sends a model request again in delayMS
+// milliseconds, as the retry attempt of at most limit. The request failed with
+// the HTTP status status, or 0 for none, and for reason.
+func retryNotice(status int, reason string, attempt, limit int, delayMS float64) string {
+	if status != 0 {
+		reason = strings.TrimSpace(strconv.Itoa(status) + " " + reason)
 	}
-	delay := time.Duration(e.RetryDelayMS * float64(time.Millisecond)).Round(100 * time.Millisecond)
-	return fmt.Sprintf("Model request failed (%s): retry %d of %d in %s", reason, e.Attempt, e.MaxRetries, delay)
+	delay := time.Duration(delayMS * float64(time.Millisecond)).Round(100 * time.Millisecond)
+	return fmt.Sprintf("Model request failed (%s): retry %d of %d in %s", reason, attempt, limit, delay)
 }
 
 // reply returns the text of the result message e, or why e has none.
@@ -152,47 +159,29 @@ func (e *claudeEvent) reply() string {
 	return *e.Result
 }
 
-// claudeText is the Text of claude. Without --output-format, claude writes the
-// text of its last result message, and a line end when the text has none.
+// claudeText is the Text of claude: the text of its last result message, as
+// claude writes it without --output-format.
 func claudeText(stdout io.Reader, w io.Writer) error {
-	out := bufio.NewWriter(w)
 	var result *claudeEvent
 	// A stream starts with an event of the system, or with the result of a
 	// start that failed. What follows can be an event of any type.
 	streaming := false
-	// The line end of a plain line comes with the next line, since the last
-	// line can have none, and unended tells that a text waits for one.
-	lineEnd, unended := "", false
-	dropped := false
-	err := eachLine(stdout, func(line []byte) {
-		_, _ = out.WriteString(lineEnd)
-		lineEnd, unended = "", false
-		if event, ok := parseClaudeEvent(line); ok && event.Type != "" && (streaming || event.startsStream()) {
-			streaming = true
-			if event.Type == "result" {
-				result = event
-			}
-			return
+	return writeReply(stdout, w, func(line []byte) bool {
+		event, ok := parseClaudeEvent(line)
+		if !ok || event.Type == "" || !streaming && !event.startsStream() {
+			return false
 		}
-		_, _ = out.Write(line)
-		lineEnd, unended = "\n", len(line) > 0
-	}, func() { dropped = true })
-	if err != nil {
-		return err
-	}
-	if result != nil {
-		if unended {
-			_, _ = out.WriteString(lineEnd)
+		streaming = true
+		if event.Type == "result" {
+			result = event
 		}
-		reply := result.reply()
-		_, _ = out.WriteString(reply)
-		if !strings.HasSuffix(reply, "\n") {
-			_ = out.WriteByte('\n')
+		return true
+	}, func() {}, func() (string, bool) {
+		if result == nil {
+			return "", false
 		}
-	} else if dropped {
-		return fmt.Errorf("a line is over the limit of %d MiB", maxStreamLine>>20)
-	}
-	return out.Flush()
+		return result.reply(), true
+	})
 }
 
 // startsStream reports whether e can be the first event of a stream, and not

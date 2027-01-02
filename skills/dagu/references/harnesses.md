@@ -20,6 +20,7 @@ Use `action: harness.run` to invoke external coding agents from DAG steps. Dagu 
 | `goose` | `goose` | `goose run --text "<prompt>" [flags]` | Folded into the prompt |
 | `grok` | `grok` | `grok --single="<prompt>" [flags]` | Folded into the prompt |
 | `kilo` | `kilo` | `kilo run --auto [flags] -- "<prompt>"` | Piped to stdin |
+| `kimi` | `kimi` | `kimi -p --stdin [flags]`, with the prompt on stdin | Folded into the prompt |
 | `kiro` | `kiro-cli` | `kiro-cli chat --no-interactive "<prompt>" [flags]` | Folded into the prompt |
 | `omp` | `omp` | `omp -p [flags]`, with the prompt on stdin | Folded into the prompt |
 | `opencode` | `opencode` | Managed session or `opencode run "<prompt>" [flags]` | Piped to stdin on the CLI path |
@@ -656,6 +657,20 @@ steps:
 
 Without `--always-approve`, the run ends at the first tool that needs an approval, and the step still succeeds. `--allow` and `--deny` set rules for single tools. Grok loads the `AGENTS.md`, skills, hooks, and MCP servers of a project only when it trusts the folder; `--trust` makes it trust the folder from then on.
 
+### Kimi Code
+
+```yaml
+steps:
+  - id: task
+    action: harness.run
+    with:
+      prompt: "Review the current branch and fix the failing tests"
+      provider: kimi
+    timeout_sec: 300
+```
+
+`kimi` runs tools without asking, also on the host. Only `deny` rules in its `config.toml` stop a tool, and `--yolo`, `--auto`, and `--plan` are errors. Set `sandbox` on the step to isolate it. Its text format writes every message of the agent, with bullets and indentation, so Dagu passes `--output-format stream-json` and writes only the last message to stdout. A step that sets `--output-format` itself gets that output as it is. Without a sign-in or configured credentials, the step fails at once. Dagu passes the prompt with `--stdin`, which needs Kimi Code 2.11.0 or later.
+
 ## Notes
 
 1. **Model names** — Look up current model names from each provider's documentation. Do not rely on hardcoded names; they change frequently.
@@ -667,4 +682,4 @@ Without `--always-approve`, the run ends at the first tool that needs an approva
 7. **Exit codes** — `0` means success. Provider process or container failures keep the provider's exit code when available; setup and internal errors use `1`; timeouts use `124`. Explicit ACP Stop uses the signal exit code (normally `143`, or `137` when forced).
 8. **Failure output** — Recent stderr is included in the error message on failure. When failed stdout exists, Dagu also includes a recent stdout tail and writes that tail to stderr.
 9. **Fallback behavior** — If the primary harness config fails and the context is still active, fallback entries are tried in order. Failed-attempt stdout is not emitted to step stdout; its recent tail may be written to stderr and included in failure diagnostics. Stderr from failed attempts remains visible in logs.
-10. **Live progress** — While `claude` runs, the step's stderr shows its messages, tool calls, failed calls, and repeated model requests as they happen, such as `[Bash] npm test`; stdout gets only the reply, when the agent ends. For this Dagu passes `--output-format stream-json --verbose` and turns the events back into text. A step that sets `output-format` itself, as a key or in `args`, keeps it and has no such lines. `codex` writes its own progress to stderr. In `agent.run`, `claude` and `codex` both show these lines, and no argument turns them off. The web UI shows stderr of a step as long as its stdout is empty.
+10. **Live progress** — While `claude` or `kimi` runs on the host or in a sandbox, the step's stderr shows its messages, tool calls, and repeated model requests as they happen, such as `[Bash] npm test`; stdout gets only the reply, when the agent ends. `claude` also shows failed calls and the work of subagents. `kimi` can report several calls together, once the first of them ends. For this Dagu passes `--output-format stream-json`, with `--verbose` for `claude`, and turns the events back into text. A step that sets `output-format` itself, as a key or in `args`, keeps it and has no such lines. `codex` writes its own progress to stderr. In `agent.run`, `claude` and `codex` both show these lines, and no argument turns them off. The web UI shows stderr of a step as long as its stdout is empty.

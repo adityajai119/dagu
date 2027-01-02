@@ -54,6 +54,16 @@ func newLiveView(cfg providerConfig, stepLog io.Writer, masker *masking.Masker) 
 	}
 }
 
+// newReplyView returns the live view of a harness.run attempt of cfg in a
+// container. It shows nothing while the CLI runs, and is nil when the CLI
+// writes its reply alone without its events.
+func newReplyView(cfg providerConfig) *liveView {
+	if cfg.cli == nil || !cfg.cli.Live.Applies(cfg.flags) || !cfg.cli.Live.Required {
+		return nil
+	}
+	return &liveView{live: cfg.cli.Live}
+}
+
 // newAgentLiveView returns the live view of at, an agent.run attempt of
 // driver, or nil when driver reads no activities. The driver itself asks its
 // CLI for the events, so no option of the step decides whether there is a view.

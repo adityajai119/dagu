@@ -1112,6 +1112,8 @@ func (e *harnessExecutor) runContainerOnce(ctx context.Context, cfg providerConf
 		e.mu.Unlock()
 		return nil, err
 	}
+	view := newReplyView(cfg)
+	args = slices.Concat(view.args(), args)
 
 	expanded, err := dockerexec.EvalContainerFields(ctx, *e.step.Container)
 	if err != nil {
@@ -1234,6 +1236,12 @@ func (e *harnessExecutor) runContainerOnce(ctx context.Context, cfg providerConf
 	}
 
 	e.exitCode = exitCode
+	stdout, err = view.reply(stdout)
+	if err != nil {
+		e.exitCode = 1
+		_ = cleanupStdoutSpool(stdout)
+		return nil, errors.Join(runErr, err)
+	}
 	if runErr != nil {
 		if exitCode == 0 {
 			e.exitCode = exitCodeFromError(runErr)
@@ -1284,6 +1292,8 @@ func (e *harnessExecutor) runSharedContainerOnce(ctx context.Context, cfg provid
 		e.mu.Unlock()
 		return nil, err
 	}
+	view := newReplyView(cfg)
+	args = slices.Concat(view.args(), args)
 
 	cli := dockerexec.GetContainerClient(ctx)
 	if cli == nil {
@@ -1320,6 +1330,12 @@ func (e *harnessExecutor) runSharedContainerOnce(ctx context.Context, cfg provid
 		OutputFile:        e.containerOutputFile(ctx),
 	})
 	e.exitCode = exitCode
+	stdout, err = view.reply(stdout)
+	if err != nil {
+		e.exitCode = 1
+		_ = cleanupStdoutSpool(stdout)
+		return nil, errors.Join(runErr, err)
+	}
 	if runErr != nil {
 		if ctx.Err() != nil && (errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded)) {
 			e.exitCode = 124

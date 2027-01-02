@@ -4,7 +4,10 @@
 package agentcli
 
 import (
+	"bufio"
+	"fmt"
 	"io"
+	"strings"
 )
 
 // Live is how harness.run shows what the agent of a CLI does while it works
@@ -20,16 +23,75 @@ type Live struct {
 	// gets each line of stdout in order, without its line end, and returns
 	// what the line tells of the agent.
 	Activities func() func(line []byte) []Activity
-	// Text copies stdout, the output of a CLI with Args, to w in the form
-	// that the CLI writes without them. A line that is no event stays as it
+	// Text copies stdout, the output of a CLI with Args, to w with the text of
+	// the reply in place of the events. A line that is no event stays as it
 	// is, so the output of a CLI that ignores Args does not change.
 	Text func(stdout io.Reader, w io.Writer) error
+	// Required tells that the CLI without Args writes more than its reply to
+	// stdout. An attempt then gets Args also where Dagu shows no progress: in
+	// a container and in agent.run.
+	Required bool
 }
 
 // Applies reports whether an attempt with options gets Args. It is false for
 // a nil l, and for an attempt that chooses the form of its stdout.
 func (l *Live) Applies(options map[string]any) bool {
-	return l != nil && !l.Format.In(options)
+	switch {
+	case l == nil:
+		return false
+	case l.Required:
+		// Without Args, stdout is not the reply alone. So only an option that
+		// reaches the CLI keeps them out, and a short one does not.
+		for _, arg := range (Invocation{}).Flags(options) {
+			if arg == "--" {
+				break
+			}
+			if strings.HasPrefix(arg, "--") && l.Format.refuses(arg) {
+				return false
+			}
+		}
+		return true
+	}
+	return !l.Format.In(options)
+}
+
+// writeReply copies stdout to w without its events, and then the reply, with a
+// line end when it has none. isEvent gets each line in order, and lost is called
+// for one over maxStreamLine. reply returns the reply once stdout ended, or
+// false when the events hold none, which is an error after a lost line.
+func writeReply(stdout io.Reader, w io.Writer, isEvent func(line []byte) bool, lost func(), reply func() (string, bool)) error {
+	out := bufio.NewWriter(w)
+	// The line end of a plain line comes with the next line, since the last
+	// line can have none, and unended tells that a text waits for one.
+	lineEnd, unended := "", false
+	dropped := false
+	err := eachLine(stdout, func(line []byte) {
+		_, _ = out.WriteString(lineEnd)
+		lineEnd, unended = "", false
+		if isEvent(line) {
+			return
+		}
+		_, _ = out.Write(line)
+		lineEnd, unended = "\n", len(line) > 0
+	}, func() {
+		dropped = true
+		lost()
+	})
+	if err != nil {
+		return err
+	}
+	if text, ok := reply(); ok {
+		if unended {
+			_, _ = out.WriteString(lineEnd)
+		}
+		_, _ = out.WriteString(text)
+		if !strings.HasSuffix(text, "\n") {
+			_ = out.WriteByte('\n')
+		}
+	} else if dropped {
+		return fmt.Errorf("a line is over the limit of %d MiB", maxStreamLine>>20)
+	}
+	return out.Flush()
 }
 
 // Activity is one thing that the agent of a CLI said or did.

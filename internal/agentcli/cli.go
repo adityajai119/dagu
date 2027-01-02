@@ -173,7 +173,7 @@ func (p Provider) Agent() Agent {
 	case p.CLI != nil && p.CLI.Agent != nil:
 		return p.CLI.Agent
 	case p.CLI != nil:
-		return TextAgent{Invocation: p.CLI.Harness}
+		return TextAgent{Invocation: p.CLI.Harness, Live: p.CLI.Live}
 	case p.Definition != nil && p.Definition.Protocol != ir.HarnessProtocolACP:
 		return TextAgent{Invocation: Custom(p.Definition)}
 	}

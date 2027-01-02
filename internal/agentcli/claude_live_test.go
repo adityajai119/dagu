@@ -106,8 +106,22 @@ func TestLiveApplies(t *testing.T) {
 	assert.True(t, live.Applies(args("--max-turns", "5", "--json-schema", "{}")))
 	for _, options := range []map[string]any{
 		{"output_format": "text"}, {"output-format": "json"}, args("--output-format=stream-json"), args("--output-format", "text"),
+		args("-c"),
 	} {
 		assert.False(t, live.Applies(options), options)
 	}
 	assert.False(t, (*Live)(nil).Applies(nil))
+
+	// Only an option that reaches kimi does so.
+	live = registry["kimi"].Live
+	for _, options := range []map[string]any{
+		nil, {"output_format": ""}, {"output_format": false}, args("-m", "k2"), args("--"), args("--", "--output-format=text"),
+	} {
+		assert.True(t, live.Applies(options), options)
+	}
+	for _, options := range []map[string]any{
+		{"output_format": "text"}, args("-m", "k2", "--output-format", "text"), args("--output-format=text", "--"),
+	} {
+		assert.False(t, live.Applies(options), options)
+	}
 }

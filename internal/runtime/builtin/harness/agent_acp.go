@@ -78,7 +78,7 @@ func (a *agentHarness) acpText(ctx context.Context, cfg providerConfig, prompt s
 		return agentcli.Transcript{}, err
 	}
 	defer func() { _ = cleanupStdoutSpool(stdout) }()
-	transcript, err := agentcli.TextAgent{}.Parse(stdout, 0)
+	transcript, err := agentcli.TextAgent{}.Parse(agentcli.Input{}, stdout, 0)
 	if err != nil {
 		// The agent ended its turn.
 		return transcript, noFallbackError{executor.NewAgentError(ir.AgentKindError, 1, reasonStdout, err)}

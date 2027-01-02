@@ -24,6 +24,9 @@ steps:
   - id: own_option
     action: harness.run
     with: { provider: claude, prompt: Fix the tests., permission-mode: plan }
+  - id: events
+    action: harness.run
+    with: { provider: kimi, prompt: Fix the tests. }
   - id: signed_out
     action: harness.run
     with: { provider: claude, prompt: SIGNED_OUT }

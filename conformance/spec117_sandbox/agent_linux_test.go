@@ -72,21 +72,30 @@ echo "codex failed" >&2
 exit 3
 `
 
+// kimiStub is a CLI of the provider kimi, which writes its events: a message
+// before the reply, and the reply, which tells how it ran.
+const kimiStub = `#!/bin/sh
+echo '{"role":"assistant","content":"I look."}'
+printf '{"role":"assistant","content":"args: %s\\nprompt: %s"}\n' "$*" "$(cat)"
+`
+
 // A harness.run step runs the CLI of its provider in its sandbox, with
 // IS_SANDBOX and the option with which the CLI works without asking, unless
 // the step sets an option of its own about it. A fallback runs in the same
-// sandbox. A CLI without a sign-in names the command that signs it in for
-// the namespace on this host, and the variable of its key. A CLI
-// that is not in the sandbox, with no build that Dagu knows, fails the step
-// and is named. A timeout stops the CLI. The CLI reads the output of a
-// failed repeat check, which it cannot change. A new working directory is
-// made, also without excluded folders, which would make it.
+// sandbox. The stdout of a CLI that writes its events is its reply alone. A
+// CLI without a sign-in names the command that signs it in for the namespace
+// on this host, and the variable of its key. A CLI that is not in the
+// sandbox, with no build that Dagu knows, fails the step and is named. A
+// timeout stops the CLI. The CLI reads the output of a failed repeat check,
+// which it cannot change. A new working directory is made, also without
+// excluded folders, which would make it.
 func TestSandboxAgent(t *testing.T) {
 	t.Parallel()
 
 	h := newSandboxHost(t, smallSandboxes)
 	h.dagu.WriteExecutable("stubs/claude", claudeStub)
 	h.dagu.WriteExecutable("stubs/codex", codexStub)
+	h.dagu.WriteExecutable("stubs/kimi", kimiStub)
 
 	steps := h.run(t, 1, "run_agent.yaml", "STUBS="+h.dagu.ProjectPath("stubs"))
 
@@ -106,6 +115,10 @@ func TestSandboxAgent(t *testing.T) {
 	require.Equal(t, "succeeded", own.Status, own.Error)
 	require.Contains(t, own.Stdout, "--permission-mode plan")
 	require.NotContains(t, own.Stdout, "--dangerously-skip-permissions")
+
+	events := steps["events"]
+	require.Equal(t, "succeeded", events.Status, events.Error)
+	require.Equal(t, "args: --output-format stream-json -p --stdin\nprompt: Fix the tests.\n", events.Stdout)
 
 	signedOut := steps["signed_out"]
 	require.Equal(t, "failed", signedOut.Status)
